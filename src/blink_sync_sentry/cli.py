@@ -6,15 +6,21 @@ import argparse
 import asyncio
 import logging
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 from blinkpy.blinkpy import Blink
 
 from blink_sync_sentry import __version__
 from blink_sync_sentry.auth import AuthError, close_blink, create_blink
-from blink_sync_sentry.cleanup import CleanupResult, PurgeResult, purge_all_clips, run_cleanup
-from blink_sync_sentry.config import AccountConfig, AppConfig, RetentionConfig, build_config
+from blink_sync_sentry.cleanup import (
+    CleanupResult,
+    PurgeResult,
+    prune_archive,
+    purge_all_clips,
+    run_cleanup,
+)
+from blink_sync_sentry.config import AccountConfig, AppConfig, build_config
 from blink_sync_sentry.daemon import WatchDaemon
 from blink_sync_sentry.output import (
     format_cleanup_preview,
@@ -130,6 +136,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Download clips to this directory before deleting.",
     )
     clean_p.add_argument(
+        "--archive-retention-days",
+        type=int,
+        default=None,
+        help="Prune archived .mp4 files older than N days (0 disables).",
+    )
+    clean_p.add_argument(
         "--force",
         action="store_true",
         help="Actually delete clips (default is dry-run).",
@@ -171,10 +183,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="Download clips to this directory before deleting.",
     )
     watch_p.add_argument(
+        "--archive-retention-days",
+        type=int,
+        default=None,
+        help="Prune archived .mp4 files older than N days (0 disables).",
+    )
+    watch_p.add_argument(
         "--interval-minutes",
         type=int,
         default=None,
         help="Minutes between cleanup cycles (default: 60).",
+    )
+    watch_p.add_argument(
+        "--purge-when-full",
+        action="store_true",
+        help=(
+            "Purge the whole drive when it is nearly full and retention has "
+            "nothing left to delete. Off by default; removes all clips."
+        ),
+    )
+    watch_p.add_argument(
+        "--once",
+        action="store_true",
+        help="Run a single cycle and exit (for cron / systemd timers).",
     )
     watch_p.add_argument(
         "--force",
@@ -203,6 +234,11 @@ def _validate_args(args: argparse.Namespace) -> None:
             raise ValueError("--retention-days must be non-negative")
         if args.max_usage_gb is not None and args.max_usage_gb < 0:
             raise ValueError("--max-usage-gb must be non-negative")
+        if (
+            args.archive_retention_days is not None
+            and args.archive_retention_days < 0
+        ):
+            raise ValueError("--archive-retention-days must be non-negative")
     
     if args.command == "watch" and args.interval_minutes is not None and args.interval_minutes <= 0:
         raise ValueError("--interval-minutes must be positive")
@@ -227,9 +263,17 @@ def _cli_overrides(args: argparse.Namespace) -> dict:
 
         if args.archive_dir is not None:
             overrides["archive_dir"] = args.archive_dir
+        if args.archive_retention_days is not None:
+            overrides["archive_retention_days"] = args.archive_retention_days
 
-    if args.command == "watch" and args.interval_minutes is not None:
-        overrides["watch"] = {"interval_minutes": args.interval_minutes}
+    if args.command == "watch":
+        watch_overrides: dict = {}
+        if args.interval_minutes is not None:
+            watch_overrides["interval_minutes"] = args.interval_minutes
+        if getattr(args, "purge_when_full", False):
+            watch_overrides["purge_when_full"] = True
+        if watch_overrides:
+            overrides["watch"] = watch_overrides
 
     if hasattr(args, "sync_module_name") and args.sync_module_name is not None:
         overrides["sync_module_name"] = args.sync_module_name
@@ -287,6 +331,32 @@ def _resolve_syncs(
                 list(blink.sync.keys()),
             )
     return found
+
+
+def _prune_archive_dir(cfg: AppConfig, acct: AccountConfig, *, force: bool) -> None:
+    """Apply archive retention for *acct* after a clean run."""
+    days = cfg.effective_archive_retention_days(acct)
+    archive_dir = cfg.effective_archive_dir(acct)
+    if not days or not archive_dir:
+        return
+
+    result = prune_archive(Path(archive_dir), days, force=force)
+    if result.dry_run:
+        if result.would_remove:
+            _LOGGER.info(
+                "DRY RUN: would prune %d archived file(s) older than %d days from %s.",
+                len(result.would_remove),
+                days,
+                archive_dir,
+            )
+        return
+    if result.removed:
+        _LOGGER.info(
+            "Pruned %d archived file(s) older than %d days from %s.",
+            len(result.removed),
+            days,
+            archive_dir,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -466,6 +536,8 @@ async def _cmd_clean(
                 format_cleanup_result(result, use_json=args.use_json)
                 if result.failed or result.still_present:
                     worst_code = max(worst_code, EXIT_ERROR)
+
+            _prune_archive_dir(cfg, acct, force=force)
         finally:
             await close_blink(blink)
 
@@ -489,9 +561,14 @@ async def _cmd_watch(
 
     for acct in accounts:
         retention = cfg.effective_retention(acct)
-        if retention.retention_days is None and retention.max_usage_gb is None:
+        if (
+            retention.retention_days is None
+            and retention.max_usage_gb is None
+            and not cfg.watch.purge_when_full
+        ):
             _LOGGER.error(
-                "Account '%s': specify --retention-days and/or --max-usage-gb.",
+                "Account '%s': specify --retention-days and/or --max-usage-gb "
+                "(or --purge-when-full).",
                 acct.name,
             )
             continue
@@ -522,6 +599,9 @@ async def _cmd_watch(
 
     daemon = WatchDaemon(targets, cfg)
     try:
+        if getattr(args, "once", False):
+            ok = await daemon.run_once()
+            return EXIT_OK if ok else EXIT_ERROR
         await daemon.run()
     finally:
         for b in blinks:

@@ -230,3 +230,34 @@ class TestBuildConfigMultiAccount:
         assert cfg.archive_dir == "/tmp/global_archive"
         assert cfg.request_delay_seconds == 1.0
         assert cfg.watch.interval_minutes == 45
+
+
+class TestFullDriveAndArchiveRetention:
+    def test_purge_when_full_defaults_off(self, tmp_path: Path) -> None:
+        cfg = build_config(config_path=tmp_path / "missing.yaml")
+        assert cfg.watch.purge_when_full is False
+
+    def test_purge_when_full_from_yaml(self, tmp_path: Path) -> None:
+        path = tmp_path / "config.yaml"
+        path.write_text("watch:\n  purge_when_full: true\n")
+        assert build_config(config_path=path).watch.purge_when_full is True
+
+    def test_archive_retention_global_and_per_account(self, tmp_path: Path) -> None:
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            textwrap.dedent("""\
+                archive_retention_days: 90
+                accounts:
+                  - name: home
+                    archive_retention_days: 30
+                  - name: office
+            """)
+        )
+        cfg = build_config(config_path=path)
+        home, office = cfg.accounts
+        assert cfg.effective_archive_retention_days(home) == 30
+        assert cfg.effective_archive_retention_days(office) == 90
+
+    def test_archive_pruning_disabled_without_config(self, tmp_path: Path) -> None:
+        cfg = build_config(config_path=tmp_path / "missing.yaml")
+        assert cfg.effective_archive_retention_days(cfg.accounts[0]) is None

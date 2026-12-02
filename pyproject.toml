@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=68.0", "setuptools-scm"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "blink-sync-sentry"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Monitor Blink Sync Module local storage and automatically clean up old video clips."
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [
     {name = "blink-sync-sentry contributors"},
@@ -17,11 +18,11 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Home Automation",
 ]
 dependencies = [
@@ -36,7 +37,8 @@ dev = [
     "pytest>=7.0",
     "pytest-asyncio>=0.21",
     "pytest-cov",
-    "ruff",
+    # Pin the linter so CI keeps using the same rule set as local runs.
+    "ruff>=0.17,<0.18",
 ]
 
 [project.scripts]
@@ -48,6 +50,9 @@ Repository = "https://github.com/ballle98/blink-sync-sentry"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "blink_sync_sentry.__version__"}
 
 [tool.ruff]
 target-version = "py311"

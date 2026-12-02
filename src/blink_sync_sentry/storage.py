@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import datetime
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any
 
 from blinkpy import api
 from blinkpy.helpers.constants import TIMEOUT
@@ -314,7 +315,7 @@ def filter_clips_by_age(
     :returns: List of clips that exceed the retention window.
     """
     if now is None:
-        now = datetime.datetime.now(tz=datetime.timezone.utc)
+        now = datetime.datetime.now(tz=datetime.UTC)
     cutoff = now - datetime.timedelta(days=retention_days)
     expired = [c for c in clips if _ensure_tz(c.created_at) < cutoff]
     _LOGGER.debug(
@@ -400,7 +401,7 @@ def select_clips_for_deletion(
 def _ensure_tz(dt: datetime.datetime) -> datetime.datetime:
     """Return *dt* with UTC timezone if it is naive, or convert to UTC if timezone-aware."""
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.replace(tzinfo=datetime.UTC)
     else:
         # Convert any timezone-aware datetime to UTC for consistent comparison
-        return dt.astimezone(datetime.timezone.utc)
+        return dt.astimezone(datetime.UTC)

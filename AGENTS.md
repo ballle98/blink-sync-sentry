@@ -11,7 +11,9 @@ Blink Sync Modules via `blinkpy`. Source lives in `src/blink_sync_sentry/`, test
 - Full suite: `pytest` (`testpaths=["tests"]`, `asyncio_mode="auto"`).
 - Single test: `pytest tests/test_storage.py::TestFilterByAge::test_some_expired`
 - Lint: `ruff check .` (ruff configured for py311, line length 100).
-- No CI, typecheck, or codegen is configured.
+- CI: `.github/workflows/ci.yml` runs `ruff check .` and `pytest` on Python
+  3.11–3.14 for pushes to `main` and every PR. No typecheck or codegen is
+  configured.
 - All tests are mocked; no Blink account, network, or credentials are needed. Do not
   make tests call the real API.
 
@@ -19,6 +21,10 @@ Blink Sync Modules via `blinkpy`. Source lives in `src/blink_sync_sentry/`, test
 
 - Dry-run is the default. `run_cleanup(force=False)` must never delete; only `--force`
   enables deletion, and `watch` refuses to run without it.
+- `prune_archive(force=False)` must never unlink anything; the daemon only
+  prunes because `watch` already requires `--force`.
+- `watch.purge_when_full` is the only path that purges without an explicit
+  `clean --purge-all`; it is off by default and must stay opt-in.
 - Only local-storage clips are ever touched; cloud clips are out of scope.
 - If archiving a clip fails, that clip must be skipped, not deleted (`cleanup.py`).
 - Exit codes are a contract: `0` success, `1` error, `2` dry-run would-have-deleted.
@@ -28,6 +34,7 @@ Blink Sync Modules via `blinkpy`. Source lives in `src/blink_sync_sentry/`, test
 
 - `cli.py` parses args, builds config, then dispatches to `_cmd_list`, `_cmd_status`,
   `_cmd_clean`, or `_cmd_watch`; all Blink work is async under `asyncio.run`.
+  `watch --once` runs `WatchDaemon.run_once()` and exits `0`/`1` for cron.
 - Config precedence is defaults < YAML < env < CLI, implemented in
   `config.build_config`. Flat single-account YAML is normalized into a one-item
   `accounts` list; use `AppConfig.effective_retention` / `effective_archive_dir` /

@@ -9,9 +9,10 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING
 
 from blinkpy import api
 
@@ -80,6 +81,24 @@ class PurgeResult:
         }
 
 
+@dataclass
+class ArchivePruneResult:
+    """Outcome of pruning old files from the archive directory."""
+
+    dry_run: bool = False
+    removed: list[str] = field(default_factory=list)
+    would_remove: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "dry_run": self.dry_run,
+            "removed_count": len(self.removed),
+            "removed_files": self.removed,
+            "would_remove_count": len(self.would_remove),
+            "would_remove_files": self.would_remove,
+        }
+
+
 async def archive_clip(
     blink: Blink,
     clip: LocalStorageMediaItem,
@@ -112,6 +131,55 @@ async def archive_clip(
     except Exception:
         _LOGGER.exception("Failed to archive clip %d.", clip.id)
     return None
+
+
+def prune_archive(
+    archive_dir: Path,
+    retention_days: int,
+    *,
+    force: bool = False,
+    now: datetime.datetime | None = None,
+) -> ArchivePruneResult:
+    """Delete archived clips older than *retention_days* from *archive_dir*.
+
+    Only regular ``*.mp4`` files directly inside *archive_dir* are
+    considered — subdirectories and other files are never touched, so an
+    archive directory that also holds unrelated data is safe.
+
+    This is destructive, so it is guarded by *force*: without it the result
+    lists what would be removed and nothing is deleted. A *retention_days*
+    of zero or less disables pruning entirely.
+    """
+    result = ArchivePruneResult(dry_run=not force)
+    if retention_days <= 0 or not archive_dir.is_dir():
+        return result
+
+    cutoff = (now or datetime.datetime.now(datetime.UTC)) - datetime.timedelta(
+        days=retention_days
+    )
+    for path in sorted(archive_dir.glob("*.mp4")):
+        try:
+            if not path.is_file():
+                continue
+            mtime = datetime.datetime.fromtimestamp(
+                path.stat().st_mtime, tz=datetime.UTC
+            )
+        except OSError as exc:
+            _LOGGER.warning("Could not inspect archived file %s: %s", path, exc)
+            continue
+        if mtime >= cutoff:
+            continue
+        if not force:
+            result.would_remove.append(str(path))
+            continue
+        try:
+            path.unlink()
+        except OSError as exc:
+            _LOGGER.warning("Could not prune archived file %s: %s", path, exc)
+            continue
+        result.removed.append(str(path))
+        _LOGGER.info("Pruned archived clip %s", path)
+    return result
 
 
 async def delete_clip(

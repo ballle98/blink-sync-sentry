@@ -24,6 +24,9 @@ retention:
 # Optional: download clips to this directory before deleting them.
 # archive_dir: /mnt/nas/blink-archive
 
+# Optional: prune archived .mp4 files older than N days (0 or unset disables).
+# archive_retention_days: 365
+
 # USB drive capacity in GB (optional)
 # storage_capacity_gb: 64
 
@@ -34,6 +37,10 @@ retention:
 watch:
   # Minutes between cleanup cycles.
   interval_minutes: 60
+  # Off by default. When true, purge the whole drive if it is nearly full and
+  # retention has nothing left to delete (e.g. clips missing from the
+  # manifest). A purge removes every clip, including recent ones.
+  # purge_when_full: false
 
 # ─── Single-account layout (simplest setup) ──────────────────────────────
 # Uncomment below if you have one Blink account.
@@ -57,6 +64,7 @@ watch:
 #     retention:
 #       retention_days: 7
 #     archive_dir: /mnt/nas/blink-home
+#     archive_retention_days: 90
 #
 #   - name: office
 #     # username/password from BLINK_OFFICE_USERNAME / BLINK_OFFICE_PASSWORD env vars

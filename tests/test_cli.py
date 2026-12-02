@@ -3,10 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import datetime
+import os
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from blink_sync_sentry.cleanup import CleanupResult, PurgeResult
-from blink_sync_sentry.cli import EXIT_DRY_RUN, EXIT_ERROR, EXIT_OK, _cmd_clean
+from blink_sync_sentry.cli import (
+    EXIT_DRY_RUN,
+    EXIT_ERROR,
+    EXIT_OK,
+    _cmd_clean,
+    _cmd_watch,
+    _prune_archive_dir,
+)
 
 
 def _make_clip(clip_id: int) -> MagicMock:
@@ -147,3 +157,75 @@ class TestPurgeExitCodes:
         code, _ = await _run_purge(True, verified=False)
 
         assert code == EXIT_ERROR
+
+
+class TestWatchOnce:
+    async def _run_once(self, *, ok: bool) -> tuple[int, MagicMock]:
+        acct = MagicMock()
+        acct.name = "home"
+        sync = _make_sync()
+        blink = MagicMock()
+        blink.sync = {"test": sync}
+        acct.sync_module_names = []
+        cfg = _make_cfg()
+        cfg.watch.purge_when_full = False
+
+        daemon = MagicMock()
+        daemon.run_once = AsyncMock(return_value=ok)
+        daemon.run = AsyncMock()
+
+        args = argparse.Namespace(
+            force=True,
+            once=True,
+            sync_module_name="test",
+        )
+        with (
+            patch("blink_sync_sentry.cli.create_blink", new=AsyncMock(return_value=blink)),
+            patch("blink_sync_sentry.cli.close_blink", new=AsyncMock()),
+            patch("blink_sync_sentry.cli._resolve_syncs", return_value=[sync]),
+            patch("blink_sync_sentry.cli.WatchDaemon", return_value=daemon),
+        ):
+            code = await _cmd_watch(cfg, args, [acct])
+
+        daemon.run.assert_not_awaited()
+        return code, daemon
+
+    async def test_once_success_exits_zero(self) -> None:
+        code, daemon = await self._run_once(ok=True)
+
+        assert code == EXIT_OK
+        daemon.run_once.assert_awaited_once()
+
+    async def test_once_failure_exits_one(self) -> None:
+        code, _ = await self._run_once(ok=False)
+
+        assert code == EXIT_ERROR
+
+
+class TestArchiveRetentionInClean:
+    def _cfg(self, tmp_path) -> MagicMock:
+        cfg = _make_cfg()
+        cfg.effective_archive_dir.return_value = str(tmp_path)
+        cfg.effective_archive_retention_days.return_value = 30
+        return cfg
+
+    def _old_file(self, tmp_path) -> Path:
+        path = tmp_path / "old.mp4"
+        path.write_bytes(b"x")
+        mtime = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=60)).timestamp()
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_dry_run_keeps_archived_files(self, tmp_path) -> None:
+        old = self._old_file(tmp_path)
+
+        _prune_archive_dir(self._cfg(tmp_path), MagicMock(), force=False)
+
+        assert old.exists()
+
+    def test_force_prunes_archived_files(self, tmp_path) -> None:
+        old = self._old_file(tmp_path)
+
+        _prune_archive_dir(self._cfg(tmp_path), MagicMock(), force=True)
+
+        assert not old.exists()

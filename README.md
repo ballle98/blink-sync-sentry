@@ -15,8 +15,12 @@ Built on top of [blinkpy](https://github.com/fronzbot/blinkpy).
 - **List** sync modules and their local-storage status.
 - **Inspect** clip inventory (count, total size, oldest/newest).
 - **Clean** clips by age (`--retention-days`) or total size (`--max-usage-gb`).
-- **Watch** (daemon) mode — run periodically to keep storage within bounds.
-- **Archive** clips locally before deletion (`--archive-dir`).
+- **Watch** (daemon) mode — run periodically to keep storage within bounds,
+  or `--once` for cron / systemd timers.
+- **Full-drive guard** — warns when the drive is nearly full but the manifest
+  has no clips to delete; optional auto-purge with `watch.purge_when_full`.
+- **Archive** clips locally before deletion (`--archive-dir`) and prune old
+  archived files (`--archive-retention-days`).
 - **Dry-run** by default; `--force` required to actually delete.
 - **JSON output** (`--json`) for scripting; meaningful exit codes.
 - Optional **rich** pretty-printing (install with `pip install blink-sync-sentry[rich]`).
@@ -131,7 +135,9 @@ accounts:
 | `retention.retention_days` | — | Delete clips older than N days |
 | `retention.max_usage_gb` | — | Delete oldest clips until usage ≤ X GB |
 | `watch.interval_minutes` | `60` | Minutes between daemon cleanup cycles |
+| `watch.purge_when_full` | `false` | Purge the drive when it is ≥90% full and retention has nothing left to delete |
 | `archive_dir` | — | Download clips here before deleting |
+| `archive_retention_days` | — | Delete archived `.mp4` files older than N days (0 disables) |
 | `token_file` | `~/.config/blink-sync-sentry/token.json` | Auth token path |
 | `request_delay_seconds` | `2.0` | Rate-limit delay between API calls |
 | `accounts[].name` | `default` | Account label (used in output and env var prefix) |
@@ -239,6 +245,43 @@ interactive session first to complete 2FA).
 Each cycle verifies the previous cycle's deletions against the manifest it
 already fetched — no extra requests. Any clip that is still listed is
 logged at ERROR level and retried on the next cycle.
+
+Each cycle also reads the module's reported drive usage. If the drive is
+nearly full (≥90%, or flagged full) and the retention policy has nothing left
+to delete — the "97% full but 0 clips" case, usually caused by files missing
+from the manifest — the daemon logs an ERROR once and suggests
+`clean --purge-all --force`. To have it clear the drive automatically instead,
+opt in explicitly:
+
+```yaml
+watch:
+  purge_when_full: true
+```
+
+This purges **every** clip, including recent ones, and ignores the retention
+policy. It is off by default; use `--purge-when-full` to enable it for a
+single run.
+
+#### Archive retention
+
+If `archive_dir` is set, `archive_retention_days` prunes archived `.mp4`
+files older than N days after each clean or watch cycle. Only `.mp4` files
+directly inside the archive directory are deleted; subdirectories and other
+files are left alone.
+
+#### Cron / systemd timer
+
+`watch --once` runs a single cycle and exits, which is simpler than a
+long-running daemon for a monthly schedule:
+
+```bash
+# crontab: 03:00 on the first of every month
+0 3 1 * * /usr/local/bin/blink-sync-sentry watch --once --max-usage-gb 4.0 --force --no-prompt
+```
+
+Exit code `0` means every target succeeded; `1` means at least one target
+failed (auth, API error, failed deletion, or an unverified purge), so make
+sure your scheduler alerts on it.
 
 #### systemd example
 

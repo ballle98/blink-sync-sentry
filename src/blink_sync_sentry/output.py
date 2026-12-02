@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from blink_sync_sentry.cleanup import CleanupResult, PurgeResult
 from blink_sync_sentry.storage import ClipStats, StorageStatus, SyncModuleInfo

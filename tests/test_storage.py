@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from blink_sync_sentry.storage import (
-    ClipStats,
     StorageStatus,
     compute_stats,
     fetch_manifest,
@@ -36,7 +35,7 @@ def _make_clip(
     return clip
 
 
-NOW = datetime.datetime(2025, 6, 15, 12, 0, 0, tzinfo=datetime.timezone.utc)
+NOW = datetime.datetime(2025, 6, 15, 12, 0, 0, tzinfo=datetime.UTC)
 
 
 def _days_ago(n: int) -> datetime.datetime:

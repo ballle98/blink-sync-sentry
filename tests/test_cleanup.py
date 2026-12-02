@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import datetime
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from blink_sync_sentry.cleanup import (
     CleanupResult,
-    archive_clip,
-    delete_clip,
     run_cleanup,
 )
 
@@ -27,7 +25,7 @@ def _make_clip(
     clip.id = clip_id
     clip.name = name
     clip.created_at = created_at or datetime.datetime(
-        2025, 6, 10, 12, 0, 0, tzinfo=datetime.timezone.utc
+        2025, 6, 10, 12, 0, 0, tzinfo=datetime.UTC
     )
     clip.size = size
     clip.prepare_download = AsyncMock(return_value=True)

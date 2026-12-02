@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-import os
 import stat
 import sys
 from pathlib import Path
@@ -28,8 +28,8 @@ async def _load_token(path: Path) -> dict | None:
         _LOGGER.debug("No saved token file at %s", path)
         return None
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
+        text = await asyncio.to_thread(path.read_text, encoding="utf-8")
+        data = json.loads(text)
         _LOGGER.info("Loaded saved credentials from %s", path)
         return data
     except (json.JSONDecodeError, OSError) as exc:
@@ -128,7 +128,7 @@ def _prompt_2fa(account_name: str = "default") -> str:
     try:
         pin = input(f"Enter 2FA PIN for account '{account_name}': ").strip()
     except (EOFError, KeyboardInterrupt):
-        print("", file=sys.stderr)
+        print(file=sys.stderr)
         raise AuthError("2FA PIN entry cancelled.") from None
     if not pin:
         raise AuthError("Empty 2FA PIN.")

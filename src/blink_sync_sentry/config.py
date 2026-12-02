@@ -28,6 +28,10 @@ class WatchConfig:
     """Settings for daemon / watch mode."""
 
     interval_minutes: int = 60
+    # Opt-in: purge the whole drive when it is nearly full and retention has
+    # nothing left to delete (the "97% full, 0 clips" case). Off by default
+    # because a purge ignores the retention policy and removes everything.
+    purge_when_full: bool = False
 
 
 @dataclass
@@ -58,6 +62,9 @@ class AccountConfig:
     # Per-account archive dir (overrides top-level if set).
     archive_dir: str | None = None
 
+    # Per-account archive retention in days (overrides top-level if set).
+    archive_retention_days: int | None = None
+
     # Per-account storage capacity (overrides top-level if set).
     storage_capacity_gb: int | None = None
 
@@ -72,6 +79,7 @@ class AppConfig:
     # Global defaults (applied when per-account values are not set)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     archive_dir: str | None = None
+    archive_retention_days: int | None = None
     storage_capacity_gb: int | None = None
 
     # Watch / daemon
@@ -101,6 +109,12 @@ class AppConfig:
     def effective_archive_dir(self, acct: AccountConfig) -> str | None:
         """Return the archive dir for *acct*, falling back to global."""
         return acct.archive_dir if acct.archive_dir is not None else self.archive_dir
+
+    def effective_archive_retention_days(self, acct: AccountConfig) -> int | None:
+        """Return the archive retention in days for *acct*, falling back to global."""
+        if acct.archive_retention_days is not None:
+            return acct.archive_retention_days
+        return self.archive_retention_days
 
     def effective_storage_capacity(self, acct: AccountConfig) -> int | None:
         """Return the storage capacity in GB for *acct*, falling back to global."""
@@ -194,6 +208,7 @@ def _parse_account(raw: dict[str, Any], global_no_prompt: bool) -> AccountConfig
         sync_module_names=sync_names,
         retention=_parse_retention(merged.get("retention")),
         archive_dir=merged.get("archive_dir"),
+        archive_retention_days=merged.get("archive_retention_days"),
         storage_capacity_gb=merged.get("storage_capacity_gb"),
     )
 
@@ -230,9 +245,11 @@ def build_config(
     watch_raw = merged.get("watch", {})
     watch = WatchConfig(
         interval_minutes=int(watch_raw.get("interval_minutes", 60)),
+        purge_when_full=bool(watch_raw.get("purge_when_full", False)),
     )
     global_no_prompt = bool(merged.get("no_prompt", False))
     global_archive_dir = merged.get("archive_dir")
+    global_archive_retention = merged.get("archive_retention_days")
     global_storage_capacity = merged.get("storage_capacity_gb")
     request_delay = float(merged.get("request_delay_seconds", 2.0))
 
@@ -246,7 +263,8 @@ def build_config(
         for key in (
             "username", "password", "token_file", "no_prompt",
             "sync_module_name", "sync_module_names", "retention",
-            "archive_dir", "network_name", "storage_capacity_gb",
+            "archive_dir", "archive_retention_days", "network_name",
+            "storage_capacity_gb",
         ):
             if key in merged:
                 acct_raw[key] = merged[key]
@@ -256,6 +274,7 @@ def build_config(
         accounts=accounts,
         retention=global_retention,
         archive_dir=global_archive_dir,
+        archive_retention_days=global_archive_retention,
         storage_capacity_gb=global_storage_capacity,
         watch=watch,
         request_delay_seconds=request_delay,
