@@ -214,10 +214,12 @@ blink-sync-sentry clean --retention-days 14 --force
 After deleting, the manifest is re-read to confirm the clips are really
 gone. This exists because the delete endpoint returns HTTP 200 even when
 nothing was removed (blinkpy #970), so a successful response alone is not
-proof. Any clip still listed is reported under `still_present_ids` in
-`--json` output, printed as a warning, and makes the run exit with code 1.
-If the manifest refresh itself fails, verification is skipped rather than
-reported as a failure.
+proof. Blink's versioned manifest can lag several seconds behind the
+deletes, so verification polls it up to 5 times, 5 seconds apart, before
+concluding anything. Any clip still listed after the last attempt is
+reported under `still_present_ids` in `--json` output, printed as a
+warning, and makes the run exit with code 1. If the manifest refresh itself
+fails, verification is skipped rather than reported as a failure.
 
 ### Archive before deleting
 
