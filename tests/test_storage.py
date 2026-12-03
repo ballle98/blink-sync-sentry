@@ -280,20 +280,72 @@ class TestFetchStorageStatus:
 
 
 class TestVerifyDeletions:
-    async def test_reports_ids_still_in_manifest(self) -> None:
+    """Verification must not trust blinkpy's append-only manifest cache."""
+
+    @staticmethod
+    def _sync(server_ids: list[int], cached_ids: list[int] | None = None) -> MagicMock:
+        """Build a sync whose manifest refresh only ever adds clips, like blinkpy."""
         sync = _make_sync()
-        sync.update_local_storage_manifest = AsyncMock(return_value=True)
-        sync._local_storage = {"manifest": [_make_clip(2, NOW), _make_clip(3, NOW)]}
+        sync._local_storage = {
+            "manifest": [_make_clip(i, NOW) for i in (cached_ids or [])]
+        }
+
+        async def refresh() -> bool:
+            known = {clip.id for clip in sync._local_storage["manifest"]}
+            for clip_id in server_ids:
+                if clip_id not in known:
+                    sync._local_storage["manifest"].append(_make_clip(clip_id, NOW))
+            return True
+
+        sync.update_local_storage_manifest = AsyncMock(side_effect=refresh)
+        return sync
+
+    async def test_deleted_clips_are_dropped_from_append_only_cache(self) -> None:
+        # The cache still holds the clips even though the module has none.
+        sync = self._sync(server_ids=[], cached_ids=[1, 2])
+
+        assert await verify_deletions(sync, [1, 2]) == []
+        assert sync.update_local_storage_manifest.await_count == 1
+
+    async def test_clip_still_on_module_is_reported(self) -> None:
+        sync = self._sync(server_ids=[2], cached_ids=[1, 2])
 
         still = await verify_deletions(sync, [1, 2], attempts=1)
+
         assert still == [2]
+        # The surviving clip is re-added by the refresh.
+        assert {clip.id for clip in sync._local_storage["manifest"]} == {2}
 
-    async def test_all_deleted(self) -> None:
+    async def test_untargeted_cached_clips_are_kept(self) -> None:
+        sync = self._sync(server_ids=[3], cached_ids=[1, 3])
+
+        assert await verify_deletions(sync, [1]) == []
+        assert {clip.id for clip in sync._local_storage["manifest"]} == {3}
+
+    async def test_retries_while_module_still_lists_clip(self) -> None:
         sync = _make_sync()
-        sync.update_local_storage_manifest = AsyncMock(return_value=True)
-        sync._local_storage = {"manifest": []}
+        sync._local_storage = {"manifest": [_make_clip(1, NOW)]}
+        states = [[1], [1], []]
 
-        assert await verify_deletions(sync, [1, 2], attempts=1) == []
+        async def refresh() -> bool:
+            known = {clip.id for clip in sync._local_storage["manifest"]}
+            for clip_id in states.pop(0):
+                if clip_id not in known:
+                    sync._local_storage["manifest"].append(_make_clip(clip_id, NOW))
+            return True
+
+        sync.update_local_storage_manifest = AsyncMock(side_effect=refresh)
+
+        assert await verify_deletions(sync, [1], attempts=5, delay=0) == []
+        assert sync.update_local_storage_manifest.await_count == 3
+
+    async def test_reports_ids_after_exhausting_retries(self) -> None:
+        sync = self._sync(server_ids=[1], cached_ids=[1])
+
+        still = await verify_deletions(sync, [1], attempts=2, delay=0)
+
+        assert still == [1]
+        assert sync.update_local_storage_manifest.await_count == 2
 
     async def test_skips_when_manifest_refresh_fails(self) -> None:
         sync = _make_sync()
@@ -306,36 +358,9 @@ class TestVerifyDeletions:
     async def test_no_ids_makes_no_request(self) -> None:
         sync = _make_sync()
         sync.update_local_storage_manifest = AsyncMock()
+
         assert await verify_deletions(sync, []) == []
         sync.update_local_storage_manifest.assert_not_called()
-
-    async def test_retries_until_stale_manifest_catches_up(self) -> None:
-        sync = _make_sync()
-        sync._local_storage = {"manifest": [_make_clip(1, NOW)]}
-        states = [
-            [_make_clip(1, NOW)],
-            [_make_clip(1, NOW)],
-            [],
-        ]
-
-        async def refresh() -> bool:
-            sync._local_storage["manifest"] = states.pop(0)
-            return True
-
-        sync.update_local_storage_manifest = AsyncMock(side_effect=refresh)
-
-        assert await verify_deletions(sync, [1], attempts=5, delay=0) == []
-        assert sync.update_local_storage_manifest.await_count == 3
-
-    async def test_reports_ids_after_exhausting_retries(self) -> None:
-        sync = _make_sync()
-        sync.update_local_storage_manifest = AsyncMock(return_value=True)
-        sync._local_storage = {"manifest": [_make_clip(1, NOW)]}
-
-        still = await verify_deletions(sync, [1], attempts=3, delay=0)
-
-        assert still == [1]
-        assert sync.update_local_storage_manifest.await_count == 3
 
 
 class TestFetchManifest:

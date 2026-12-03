@@ -231,24 +231,44 @@ async def fetch_storage_status(sync: BlinkSyncModule) -> StorageStatus | None:
     return StorageStatus.from_payload(payload)
 
 
+def _drop_from_manifest_cache(
+    sync: BlinkSyncModule,
+    clip_ids: set[int],
+) -> None:
+    """Remove *clip_ids* from the cached manifest before refreshing it.
+
+    blinkpy's ``update_local_storage_manifest`` only *adds* clips to
+    ``sync._local_storage["manifest"]`` — it never removes clips that are
+    gone from the module. Left alone, a deleted clip therefore stays in the
+    cache until the process exits, and any "is it still there?" check
+    always answers yes. Dropping the IDs first means the refresh can only
+    put them back if the sync module really still lists them.
+    """
+    manifest = sync._local_storage.get("manifest")
+    if not manifest:
+        return
+    remaining = [clip for clip in manifest if clip.id not in clip_ids]
+    if len(remaining) != len(manifest):
+        sync._local_storage["manifest"] = type(manifest)(remaining)
+
+
 async def verify_deletions(
     sync: BlinkSyncModule,
     deleted_ids: Sequence[int],
     *,
-    attempts: int = 7,
-    delay: float = 10.0,
+    attempts: int = 3,
+    delay: float = 5.0,
 ) -> list[int]:
-    """Return deleted clip IDs that are still listed after a bounded wait.
+    """Return deleted clip IDs that the sync module still lists.
 
     The delete endpoint returns HTTP 200 even when nothing was removed
     (blinkpy#970), so a successful *response* is not proof of deletion.
     Re-reading the manifest is the only way to confirm.
 
-    The manifest is versioned by Blink and can lag tens of seconds behind
-    the deletes, so a single immediate re-read produces false failures.
-    This polls up to *attempts* times, waiting *delay* seconds in between
-    (by default about a minute in total), and only reports IDs still
-    present after the last attempt.
+    blinkpy's manifest cache is append-only, so the deleted IDs are dropped
+    from it before each refresh; they only reappear if the module's own
+    manifest still contains them. A few retries absorb the delay between
+    issuing the deletes and the module rebuilding its manifest.
 
     Returns an empty list when verification is impossible (no IDs, or the
     manifest refresh failed), since an unverifiable result must not be
@@ -260,6 +280,7 @@ async def verify_deletions(
     wanted = set(deleted_ids)
     still_present: list[int] = []
     for attempt in range(1, attempts + 1):
+        _drop_from_manifest_cache(sync, wanted)
         refreshed = await sync.update_local_storage_manifest()
         if not refreshed:
             _LOGGER.warning(
@@ -282,7 +303,7 @@ async def verify_deletions(
         if attempt < attempts:
             _LOGGER.info(
                 "[%s] %d clip(s) still listed; re-checking in %.0fs "
-                "(attempt %d/%d). The manifest can lag behind deletes.",
+                "(attempt %d/%d).",
                 sync.name,
                 len(still_present),
                 delay,

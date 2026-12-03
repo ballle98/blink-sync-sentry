@@ -40,7 +40,7 @@ source .venv/bin/activate
 pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git"
 
 # Or pin a release tag
-pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.4.2"
+pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.4.3"
 
 # With optional rich output
 pip install "blink-sync-sentry[rich] @ git+https://github.com/ballle98/blink-sync-sentry.git"
@@ -214,13 +214,14 @@ blink-sync-sentry clean --retention-days 14 --force
 After deleting, the manifest is re-read to confirm the clips are really
 gone. This exists because the delete endpoint returns HTTP 200 even when
 nothing was removed (blinkpy #970), so a successful response alone is not
-proof. Blink's versioned manifest can lag tens of seconds behind the
-deletes, so verification polls it up to 7 times, 10 seconds apart (about a
-minute in total), before concluding anything. Any clip still listed after
-the last attempt is reported under `still_present_ids` in `--json` output,
-printed as a warning, and makes the run exit with code 1. If the manifest
-refresh itself fails, verification is skipped rather than reported as a
-failure.
+proof. blinkpy's manifest cache is append-only — it never drops clips that
+left the module — so the deleted IDs are removed from the cache before
+each refresh and only counted as still present if the module itself lists
+them again. This is retried a few times to absorb the delay before the
+module rebuilds its manifest. Any clip still listed after the last attempt
+is reported under `still_present_ids` in `--json` output, printed as a
+warning, and makes the run exit with code 1. If the manifest refresh
+itself fails, verification is skipped rather than reported as a failure.
 
 ### Archive before deleting
 
