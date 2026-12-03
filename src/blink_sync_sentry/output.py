@@ -8,7 +8,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from blink_sync_sentry.cleanup import CleanupResult, PurgeResult
-from blink_sync_sentry.storage import ClipStats, StorageStatus, SyncModuleInfo
+from blink_sync_sentry.storage import (
+    ClipStats,
+    StorageStatus,
+    SyncModuleInfo,
+    clip_size_bytes,
+)
 
 try:
     from rich.console import Console
@@ -180,7 +185,8 @@ def format_cleanup_preview(
                     "id": c.id,
                     "camera": c.name,
                     "created_at": c.created_at.isoformat(),
-                    "size": c.size,
+                    "size": clip_size_bytes(c),
+                    "size_kib": int(float(c.size)),
                 }
                 for c in clips
             ],
@@ -189,7 +195,11 @@ def format_cleanup_preview(
 
     print(f"Would delete {len(clips)} clip(s):")
     for c in clips:
-        print(f"  [{c.id}] {c.name}  {c.created_at.isoformat()}  ({c.size} bytes)")
+        size = clip_size_bytes(c)
+        print(
+            f"  [{c.id}] {c.name}  {c.created_at.isoformat()}  "
+            f"({size} bytes / {size / 1024:.0f} KiB)"
+        )
 
 
 def format_cleanup_result(

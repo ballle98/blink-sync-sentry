@@ -20,14 +20,14 @@ def _make_clip(
     created_at: datetime.datetime | None = None,
     size: int = 1_000_000,
 ) -> MagicMock:
-    """Create a mock LocalStorageMediaItem."""
+    """Create a mock LocalStorageMediaItem with *size* given in bytes."""
     clip = MagicMock()
     clip.id = clip_id
     clip.name = name
     clip.created_at = created_at or datetime.datetime(
         2025, 6, 10, 12, 0, 0, tzinfo=datetime.UTC
     )
-    clip.size = size
+    clip.size = str(size / 1024)
     clip.prepare_download = AsyncMock(return_value=True)
     clip.download_video = AsyncMock(return_value=True)
     clip.delete_video = AsyncMock(return_value=True)

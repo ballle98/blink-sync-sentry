@@ -9,6 +9,7 @@ import pytest
 
 from blink_sync_sentry.storage import (
     StorageStatus,
+    clip_size_bytes,
     compute_stats,
     fetch_manifest,
     fetch_storage_status,
@@ -26,12 +27,15 @@ def _make_clip(
     size: int = 1_000_000,
     name: str = "FrontDoor",
 ) -> MagicMock:
-    """Create a mock LocalStorageMediaItem."""
+    """Create a mock LocalStorageMediaItem with *size* in bytes.
+
+    blinkpy exposes the size as a KiB-formatted string, so emulate that here.
+    """
     clip = MagicMock()
     clip.id = clip_id
     clip.name = name
     clip.created_at = created_at
-    clip.size = size
+    clip.size = str(size / 1024)
     return clip
 
 
@@ -40,6 +44,23 @@ NOW = datetime.datetime(2025, 6, 15, 12, 0, 0, tzinfo=datetime.UTC)
 
 def _days_ago(n: int) -> datetime.datetime:
     return NOW - datetime.timedelta(days=n)
+
+
+class TestClipSizeBytes:
+    def test_reported_kib_is_converted_to_bytes(self) -> None:
+        # A real clip reported "328" and downloaded as 335,857 bytes.
+        clip = _make_clip(1, NOW)
+        clip.size = "328"
+        assert clip_size_bytes(clip) == 328 * 1024
+
+    def test_byte_sized_fixture_round_trips(self) -> None:
+        clip = _make_clip(1, NOW, size=5_000_000)
+        assert clip_size_bytes(clip) == 5_000_000
+
+    def test_missing_size_is_not_treated_as_a_large_clip(self) -> None:
+        clip = _make_clip(1, NOW)
+        clip.size = "0"
+        assert clip_size_bytes(clip) == 0
 
 
 class TestComputeStats:

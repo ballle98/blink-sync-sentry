@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from blinkpy import api
 
 from blink_sync_sentry.storage import (
+    clip_size_bytes,
     fetch_manifest,
     fetch_storage_status,
     request_purge_local_storage,
@@ -244,7 +245,7 @@ async def run_cleanup(
             clip.id,
             clip.name,
             clip.created_at.isoformat(),
-            clip.size,
+            clip_size_bytes(clip),
         )
 
         # Archive first if requested

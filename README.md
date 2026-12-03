@@ -40,7 +40,7 @@ source .venv/bin/activate
 pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git"
 
 # Or pin a release tag
-pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.4.3"
+pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.5.0"
 
 # With optional rich output
 pip install "blink-sync-sentry[rich] @ git+https://github.com/ballle98/blink-sync-sentry.git"
@@ -191,6 +191,13 @@ that case, clear storage from the Blink app (Clips → Edit → Delete all).
 `--storage-capacity` adds a second, manifest-based estimate; if it
 disagrees sharply with the reported percentage, the drive holds files the
 manifest does not list.
+
+blinkpy reports each clip's `size` as **KiB**, even though it is documented
+only as a file size. This was confirmed by downloading clips: a manifest
+`size` of `328` produced a 335,857-byte MP4. `blink-sync-sentry` converts
+that value to bytes before computing totals or applying `--max-usage-gb`.
+In `--json` dry-run output, `size` is bytes and `size_kib` is the original
+reported value.
 
 ### Clean old clips (dry-run)
 

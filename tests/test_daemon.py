@@ -14,7 +14,7 @@ def _make_clip(clip_id: int) -> MagicMock:
     clip = MagicMock()
     clip.id = clip_id
     clip.created_at = datetime.datetime(2025, 6, 1, tzinfo=datetime.UTC)
-    clip.size = 1_000_000
+    clip.size = str(1_000_000 / 1024)
     return clip
 
 

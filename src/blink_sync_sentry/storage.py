@@ -323,12 +323,21 @@ async def verify_deletions(
     return still_present
 
 
+def clip_size_bytes(clip: LocalStorageMediaItem) -> int:
+    """Return the clip's size in bytes.
+
+    blinkpy's ``LocalStorageMediaItem.size`` is a string holding **KiB**,
+    despite being documented only as "size of video file". Verified against
+    real clips: a reported ``328`` downloaded as 335,857 bytes.
+    """
+    return round(float(clip.size) * 1024)
+
+
 def compute_stats(clips: Sequence[LocalStorageMediaItem]) -> ClipStats:
     """Compute aggregate statistics for a list of clips."""
     if not clips:
         return ClipStats(count=0, total_bytes=0, oldest=None, newest=None)
-    # size is a string in blinkpy, convert to int
-    total = sum(int(c.size) for c in clips)
+    total = sum(clip_size_bytes(c) for c in clips)
     oldest = min(c.created_at for c in clips)
     newest = max(c.created_at for c in clips)
     return ClipStats(count=len(clips), total_bytes=total, oldest=oldest, newest=newest)
@@ -393,7 +402,7 @@ def filter_clips_by_usage(
     the remainder (oldest) are returned for deletion.
     """
     max_bytes = max_usage_gb * 1024 * 1024 * 1024
-    total = sum(int(c.size) for c in clips)
+    total = sum(clip_size_bytes(c) for c in clips)
     if total <= max_bytes:
         _LOGGER.debug(
             "Usage %.2f GB ≤ limit %.2f GB — nothing to delete.",
@@ -407,8 +416,9 @@ def filter_clips_by_usage(
     kept_bytes = 0
     keep_count = 0
     for clip in sorted_clips:
-        if kept_bytes + int(clip.size) <= max_bytes:
-            kept_bytes += int(clip.size)
+        size = clip_size_bytes(clip)
+        if kept_bytes + size <= max_bytes:
+            kept_bytes += size
             keep_count += 1
         else:
             break
