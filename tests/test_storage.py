@@ -285,7 +285,7 @@ class TestVerifyDeletions:
         sync.update_local_storage_manifest = AsyncMock(return_value=True)
         sync._local_storage = {"manifest": [_make_clip(2, NOW), _make_clip(3, NOW)]}
 
-        still = await verify_deletions(sync, [1, 2])
+        still = await verify_deletions(sync, [1, 2], attempts=1)
         assert still == [2]
 
     async def test_all_deleted(self) -> None:
@@ -293,7 +293,7 @@ class TestVerifyDeletions:
         sync.update_local_storage_manifest = AsyncMock(return_value=True)
         sync._local_storage = {"manifest": []}
 
-        assert await verify_deletions(sync, [1, 2]) == []
+        assert await verify_deletions(sync, [1, 2], attempts=1) == []
 
     async def test_skips_when_manifest_refresh_fails(self) -> None:
         sync = _make_sync()
@@ -301,13 +301,41 @@ class TestVerifyDeletions:
         sync._local_storage = {"manifest": [_make_clip(1, NOW)]}
 
         # Unverifiable must not be reported as a failed deletion.
-        assert await verify_deletions(sync, [1]) == []
+        assert await verify_deletions(sync, [1], attempts=1) == []
 
     async def test_no_ids_makes_no_request(self) -> None:
         sync = _make_sync()
         sync.update_local_storage_manifest = AsyncMock()
         assert await verify_deletions(sync, []) == []
         sync.update_local_storage_manifest.assert_not_called()
+
+    async def test_retries_until_stale_manifest_catches_up(self) -> None:
+        sync = _make_sync()
+        sync._local_storage = {"manifest": [_make_clip(1, NOW)]}
+        states = [
+            [_make_clip(1, NOW)],
+            [_make_clip(1, NOW)],
+            [],
+        ]
+
+        async def refresh() -> bool:
+            sync._local_storage["manifest"] = states.pop(0)
+            return True
+
+        sync.update_local_storage_manifest = AsyncMock(side_effect=refresh)
+
+        assert await verify_deletions(sync, [1], attempts=5, delay=0) == []
+        assert sync.update_local_storage_manifest.await_count == 3
+
+    async def test_reports_ids_after_exhausting_retries(self) -> None:
+        sync = _make_sync()
+        sync.update_local_storage_manifest = AsyncMock(return_value=True)
+        sync._local_storage = {"manifest": [_make_clip(1, NOW)]}
+
+        still = await verify_deletions(sync, [1], attempts=3, delay=0)
+
+        assert still == [1]
+        assert sync.update_local_storage_manifest.await_count == 3
 
 
 class TestFetchManifest:

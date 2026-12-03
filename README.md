@@ -40,7 +40,7 @@ source .venv/bin/activate
 pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git"
 
 # Or pin a release tag
-pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.4.0"
+pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.4.1"
 
 # With optional rich output
 pip install "blink-sync-sentry[rich] @ git+https://github.com/ballle98/blink-sync-sentry.git"

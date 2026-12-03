@@ -1,3 +1,3 @@
 """blink-sync-sentry: Monitor and maintain Blink Sync Module local storage."""
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"

@@ -6,6 +6,7 @@ computing inventory statistics.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 from collections.abc import Sequence
@@ -233,12 +234,20 @@ async def fetch_storage_status(sync: BlinkSyncModule) -> StorageStatus | None:
 async def verify_deletions(
     sync: BlinkSyncModule,
     deleted_ids: Sequence[int],
+    *,
+    attempts: int = 5,
+    delay: float = 5.0,
 ) -> list[int]:
-    """Return deleted clip IDs that are still listed in a fresh manifest.
+    """Return deleted clip IDs that are still listed after a bounded wait.
 
     The delete endpoint returns HTTP 200 even when nothing was removed
     (blinkpy#970), so a successful *response* is not proof of deletion.
     Re-reading the manifest is the only way to confirm.
+
+    The manifest is versioned by Blink and can lag several seconds behind
+    the deletes, so a single immediate re-read produces false failures.
+    This polls up to *attempts* times, waiting *delay* seconds in between,
+    and only reports IDs still present after the last attempt.
 
     Returns an empty list when verification is impossible (no IDs, or the
     manifest refresh failed), since an unverifiable result must not be
@@ -247,23 +256,48 @@ async def verify_deletions(
     if not deleted_ids:
         return []
 
-    refreshed = await sync.update_local_storage_manifest()
-    if not refreshed:
-        _LOGGER.warning(
-            "Could not refresh the manifest for '%s' — skipping delete verification.",
-            sync.name,
-        )
-        return []
+    wanted = set(deleted_ids)
+    still_present: list[int] = []
+    for attempt in range(1, attempts + 1):
+        refreshed = await sync.update_local_storage_manifest()
+        if not refreshed:
+            _LOGGER.warning(
+                "Could not refresh the manifest for '%s' — skipping delete verification.",
+                sync.name,
+            )
+            return []
 
-    present = {clip.id for clip in sync._local_storage["manifest"]}
-    still_present = sorted(set(deleted_ids) & present)
-    if still_present:
-        _LOGGER.error(
-            "[%s] %d clip(s) reported as deleted are still in the manifest: %s",
-            sync.name,
-            len(still_present),
-            ", ".join(str(i) for i in still_present),
-        )
+        present = {clip.id for clip in sync._local_storage["manifest"]}
+        still_present = sorted(wanted & present)
+        if not still_present:
+            if attempt > 1:
+                _LOGGER.info(
+                    "[%s] Deletions verified after %d manifest refresh(es).",
+                    sync.name,
+                    attempt,
+                )
+            return []
+
+        if attempt < attempts:
+            _LOGGER.info(
+                "[%s] %d clip(s) still listed; re-checking in %.0fs "
+                "(attempt %d/%d). The manifest can lag behind deletes.",
+                sync.name,
+                len(still_present),
+                delay,
+                attempt,
+                attempts,
+            )
+            await asyncio.sleep(delay)
+
+    _LOGGER.error(
+        "[%s] %d clip(s) reported as deleted are still in the manifest "
+        "after %d attempts: %s",
+        sync.name,
+        len(still_present),
+        attempts,
+        ", ".join(str(i) for i in still_present),
+    )
     return still_present
 
 
