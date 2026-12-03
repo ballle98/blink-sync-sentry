@@ -235,8 +235,8 @@ async def verify_deletions(
     sync: BlinkSyncModule,
     deleted_ids: Sequence[int],
     *,
-    attempts: int = 5,
-    delay: float = 5.0,
+    attempts: int = 7,
+    delay: float = 10.0,
 ) -> list[int]:
     """Return deleted clip IDs that are still listed after a bounded wait.
 
@@ -244,10 +244,11 @@ async def verify_deletions(
     (blinkpy#970), so a successful *response* is not proof of deletion.
     Re-reading the manifest is the only way to confirm.
 
-    The manifest is versioned by Blink and can lag several seconds behind
+    The manifest is versioned by Blink and can lag tens of seconds behind
     the deletes, so a single immediate re-read produces false failures.
-    This polls up to *attempts* times, waiting *delay* seconds in between,
-    and only reports IDs still present after the last attempt.
+    This polls up to *attempts* times, waiting *delay* seconds in between
+    (by default about a minute in total), and only reports IDs still
+    present after the last attempt.
 
     Returns an empty list when verification is impossible (no IDs, or the
     manifest refresh failed), since an unverifiable result must not be
