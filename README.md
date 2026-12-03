@@ -30,24 +30,40 @@ Built on top of [blinkpy](https://github.com/fronzbot/blinkpy).
 Requires **Python 3.11+**. A virtual environment is recommended, since many
 distros block system-wide installs (PEP 668).
 
+This project is not on PyPI yet, so install it straight from GitHub:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 
-# Core install
-pip install .
+# Latest main
+pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git"
+
+# Or pin a release tag
+pip install "blink-sync-sentry @ git+https://github.com/ballle98/blink-sync-sentry.git@v0.4.0"
 
 # With optional rich output
-pip install '.[rich]'
+pip install "blink-sync-sentry[rich] @ git+https://github.com/ballle98/blink-sync-sentry.git"
 
 # Development (editable, adds pytest + ruff)
+git clone https://github.com/ballle98/blink-sync-sentry.git
+cd blink-sync-sentry
 pip install -e '.[dev]'
 ```
 
 The `blink-sync-sentry` command is then available inside the activated
 environment. To use it without activating, call `.venv/bin/blink-sync-sentry`
 directly (e.g. in a systemd unit). If you'd rather not manage a venv,
-`pipx install blink-sync-sentry` works well for CLI tools.
+`pipx install "git+https://github.com/ballle98/blink-sync-sentry.git"` works
+well for CLI tools.
+
+If you use a blinkpy fork (for example, to test an unmerged patch), install
+that fork first; `blink-sync-sentry` only requires `blinkpy>=0.22.0`:
+
+```bash
+pip install --force-reinstall --no-deps \
+  "git+https://github.com/ballle98/blinkpy.git@local-storage-status"
+```
 
 ## Configuration
 
